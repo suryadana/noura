@@ -595,6 +595,8 @@ impl RecentNote {
         zone: &TimeZone,
         tag: &str,
     ) -> Vec<Self> {
+        let today = now.to_zoned(zone.clone()).date();
+        let lang = crate::i18n::Lang::from_tag(tag);
         let titles: Vec<String> = entries
             .iter()
             .map(|entry| {
@@ -603,7 +605,8 @@ impl RecentNote {
                     .rsplit('/')
                     .next()
                     .unwrap_or(&entry.relative_path);
-                shown_name(name, EntryKind::File)
+                let shown = shown_name(name, EntryKind::File);
+                lang.display_date_title(&shown, today.year(), today.month(), today.day())
             })
             .collect();
         entries

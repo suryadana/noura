@@ -265,6 +265,28 @@ impl Lang {
         }
     }
 
+    /// Shows a title that is exactly a `YYYY-MM-DD` date as the relative
+    /// label for that date; any other title stays as written.
+    pub fn display_date_title(
+        self,
+        title: &str,
+        today_year: i16,
+        today_month: i8,
+        today_day: i8,
+    ) -> String {
+        if let Some((year, month, day)) = parse_civil_date(title) {
+            let label =
+                self.relative_date_label(year, month, day, today_year, today_month, today_day);
+            if label.starts_with('@') {
+                label
+            } else {
+                format!("@{label}")
+            }
+        } else {
+            title.to_owned()
+        }
+    }
+
     /// Formats a short date without year (`"Feb 26"`, `"26 févr."`, `"26 feb"`).
     pub fn format_short_date(self, month: i8, day: i8) -> String {
         let short = self.short_month_name(month);
@@ -295,6 +317,34 @@ macro_rules! format_in {
             $crate::i18n::Lang::Es => format!($es $(, $argument)*),
         }
     };
+}
+
+/// Parses `YYYY-MM-DD` into `(year, month, day)`, or `None` for anything
+/// else, including dates that do not exist.
+fn parse_civil_date(text: &str) -> Option<(i16, i8, i8)> {
+    if text.len() != 10 || text.bytes().nth(4) != Some(b'-') || text.bytes().nth(7) != Some(b'-') {
+        return None;
+    }
+    let year: i16 = text[..4].parse().ok()?;
+    let month: i8 = text[5..7].parse().ok()?;
+    let day: i8 = text[8..].parse().ok()?;
+    let is_leap = |y: i16| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return None,
+    };
+    if day <= 0 || day > max_day {
+        return None;
+    }
+    Some((year, month, day))
 }
 
 fn days_from_civil(year: i16, month: i8, day: i8) -> i64 {
@@ -487,6 +537,44 @@ mod tests {
         assert_eq!(
             Lang::Es.relative_date_label(2026, 12, 31, 2026, 12, 28),
             "@Jueves de la semana próxima"
+        );
+    }
+
+    #[test]
+    fn date_named_titles_show_as_relative_dates() {
+        // 2026-12-28 is a Monday.
+        assert_eq!(
+            Lang::En.display_date_title("2026-12-28", 2026, 12, 28),
+            "@Today"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-12-27", 2026, 12, 28),
+            "@Yesterday"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-12-24", 2026, 12, 28),
+            "@last Thursday"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-12-31", 2026, 12, 28),
+            "@next Thursday"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-10-14", 2026, 12, 28),
+            "@October 14, 2026"
+        );
+        assert_eq!(Lang::En.display_date_title("Plan", 2026, 12, 28), "Plan");
+        assert_eq!(
+            Lang::En.display_date_title("2026-13-01", 2026, 12, 28),
+            "2026-13-01"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-02-30", 2026, 12, 28),
+            "2026-02-30"
+        );
+        assert_eq!(
+            Lang::En.display_date_title("2026-12-28 extra", 2026, 12, 28),
+            "2026-12-28 extra"
         );
     }
 

@@ -19,6 +19,8 @@ use crate::{
     },
     plugins::Asked,
 };
+use jiff::Zoned;
+use workspace_format;
 
 /// How long the notes may take to save when the app ends without asking,
 /// as when the system quits Noura at logout.
@@ -652,7 +654,8 @@ impl App {
             return;
         };
         session.set_name_problem(None);
-        let name = local_core::normalize_file_name(typed);
+        let expanded = workspace_format::expand_date_tokens(typed, &jiff::Zoned::now().date());
+        let name = local_core::normalize_file_name(&expanded);
         let from = session.relative_path().to_owned();
         if name.is_empty() || name == session.name() {
             self.listeners.emit(Change::Note);

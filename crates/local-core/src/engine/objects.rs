@@ -399,7 +399,8 @@ impl WorkspaceEngine {
     /// reserved for instructions counts as taken, so a task titled `AGENTS`
     /// becomes `Tasks/AGENTS 1.md`, never an `AGENTS.md` a run would load.
     fn free_object_path(&self, object_type: &str, title: &str) -> String {
-        let base = workspace_format::normalize_file_name(title);
+        let expanded = workspace_format::expand_date_tokens(title, &jiff::Zoned::now().date());
+        let base = workspace_format::normalize_file_name(&expanded);
         let base = if base.is_empty() { "Untitled" } else { &base };
         let mut candidate = String::new();
         for number in 0u32..10_000 {
@@ -458,7 +459,9 @@ impl WorkspaceEngine {
         };
         let renamed = match &patch.title {
             Some(title) => {
-                let name = workspace_format::normalize_file_name(title);
+                let expanded =
+                    workspace_format::expand_date_tokens(title, &jiff::Zoned::now().date());
+                let name = workspace_format::normalize_file_name(&expanded);
                 if name.is_empty() {
                     return Err(CoreError::validation(
                         "title_required",

@@ -11,6 +11,7 @@ use std::{
     path::{Component, Path},
 };
 
+use jiff::ToSpan;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -239,6 +240,45 @@ pub fn title_from_path(relative_path: &str) -> String {
         Some(dot) if dot > 0 => name[..dot].to_owned(),
         _ => name.to_owned(),
     }
+}
+
+/// Expands `@Today`, `@Yesterday` and `@Tomorrow` (case-insensitive,
+/// standalone tokens) to `YYYY-MM-DD` relative to `today`. Any other
+/// `@word` stays as written.
+pub fn expand_date_tokens(title: &str, today: &jiff::civil::Date) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = title.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '@' && (i == 0 || !chars[i - 1].is_ascii_alphanumeric()) {
+            let word_start = i + 1;
+            let mut word_end = word_start;
+            while word_end < chars.len() && chars[word_end].is_ascii_alphanumeric() {
+                word_end += 1;
+            }
+            let word = chars[word_start..word_end].iter().collect::<String>();
+            if word_end > word_start
+                && (word_end == chars.len() || !chars[word_end].is_ascii_alphanumeric())
+            {
+                if let Some(date) = if word.eq_ignore_ascii_case("today") {
+                    Some(*today)
+                } else if word.eq_ignore_ascii_case("yesterday") {
+                    today.checked_sub(1_i32.day()).ok()
+                } else if word.eq_ignore_ascii_case("tomorrow") {
+                    today.checked_add(1_i32.day()).ok()
+                } else {
+                    None
+                } {
+                    out.push_str(&date.to_string());
+                    i = word_end;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 /// The longest file name, in characters, that [`normalize_file_name`]
@@ -874,6 +914,26 @@ mod tests {
         let bytes = serialize_object(&object("Text")).unwrap();
         assert!(bytes.ends_with(b"---\nText"));
         assert_eq!(body_after_round_trip("  \n"), "  \n");
+    }
+
+    #[test]
+    fn date_tokens_expand_to_the_date() {
+        let today = jiff::civil::date(2026, 12, 28);
+        assert_eq!(expand_date_tokens("@Today", &today), "2026-12-28");
+        assert_eq!(expand_date_tokens("@today", &today), "2026-12-28");
+        assert_eq!(expand_date_tokens("@Yesterday", &today), "2026-12-27");
+        assert_eq!(expand_date_tokens("@Tomorrow", &today), "2026-12-29");
+        assert_eq!(
+            expand_date_tokens("Daily @Today", &today),
+            "Daily 2026-12-28"
+        );
+        assert_eq!(
+            expand_date_tokens("@Today @Yesterday", &today),
+            "2026-12-28 2026-12-27"
+        );
+        assert_eq!(expand_date_tokens("@other", &today), "@other");
+        assert_eq!(expand_date_tokens("hello@Today", &today), "hello@Today");
+        assert_eq!(expand_date_tokens("@Todayish", &today), "@Todayish");
     }
 
     fn note(relative_path: &str, body: &str) -> WorkspaceObject {

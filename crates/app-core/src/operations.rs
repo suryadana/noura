@@ -7,7 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use jiff::Zoned;
 use unicode_normalization::UnicodeNormalization;
+use workspace_format;
 
 use crate::{
     AppError, EntryKind, Workspace,
@@ -59,6 +61,8 @@ impl Workspace {
     /// its ID and every byte, because its title is its file name. Returns
     /// the new workspace path.
     pub fn rename(&self, relative_path: &str, name: &str) -> Result<String, AppError> {
+        let expanded = workspace_format::expand_date_tokens(name, &jiff::Zoned::now().date());
+        let name = &expanded;
         name_problem(name)?;
         let source = self.existing(relative_path)?;
         let current = file_name(relative_path);

@@ -6,7 +6,9 @@
 
 use std::collections::BTreeMap;
 
+use jiff::Zoned;
 use local_core::{CoreError, CreateObjectInput, ObjectPatch, ParsedMarkdown};
+use workspace_format;
 
 use crate::{
     AppError, Workspace,
@@ -103,6 +105,8 @@ impl Workspace {
         title: &str,
         body: &str,
     ) -> Result<Item, AppError> {
+        let expanded = workspace_format::expand_date_tokens(title, &jiff::Zoned::now().date());
+        let title = &expanded;
         name_problem(title)?;
         let directory = self.folder_path(folder)?;
         let name = format!("{title}.md");
