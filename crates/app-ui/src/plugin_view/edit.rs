@@ -670,6 +670,7 @@ pub(super) fn date_control(
 ) -> Option<Option<Date>> {
     let today = kit.app.today();
     let lang = kit.app.lang();
+    let names = DateNames::of(kit.app.locale().as_deref());
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
     let words = chosen.map(|day| date_words(day, today, lang));
     // The month the open picker shows, or none while it's closed.
