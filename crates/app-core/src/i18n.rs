@@ -231,6 +231,40 @@ impl Lang {
         }
     }
 
+    /// Formats a date relative to `today`: `Today`, `Yesterday`, `Tomorrow`,
+    /// `@last Tuesday`, `@next Tuesday` for one week, or `@October 14, 2026`
+    /// beyond that.
+    pub fn relative_date_label(
+        self,
+        year: i16,
+        month: i8,
+        day: i8,
+        today_year: i16,
+        today_month: i8,
+        today_day: i8,
+    ) -> String {
+        let offset =
+            days_from_civil(year, month, day) - days_from_civil(today_year, today_month, today_day);
+        let weekday_index = ((days_from_civil(year, month, day) + 3) % 7 + 7) % 7;
+        let weekday = capitalize(self.weekday_name(weekday_index as usize));
+        match offset {
+            0 => self.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
+            -1 => self.pick("Yesterday", "Hier", "Ayer").to_owned(),
+            1 => self.pick("Tomorrow", "Demain", "Mañana").to_owned(),
+            -7..=-2 => match self {
+                Self::En => format!("@last {weekday}"),
+                Self::Fr => format!("@{weekday} de la semaine dernière"),
+                Self::Es => format!("@{weekday} de la semana pasada"),
+            },
+            2..=7 => match self {
+                Self::En => format!("@next {weekday}"),
+                Self::Fr => format!("@{weekday} de la semaine prochaine"),
+                Self::Es => format!("@{weekday} de la semana próxima"),
+            },
+            _ => format!("@{}", self.format_long_date(year, month, day)),
+        }
+    }
+
     /// Formats a short date without year (`"Feb 26"`, `"26 févr."`, `"26 feb"`).
     pub fn format_short_date(self, month: i8, day: i8) -> String {
         let short = self.short_month_name(month);
@@ -261,6 +295,30 @@ macro_rules! format_in {
             $crate::i18n::Lang::Es => format!($es $(, $argument)*),
         }
     };
+}
+
+fn days_from_civil(year: i16, month: i8, day: i8) -> i64 {
+    let is_leap = |y: i16| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let mut days: i64 = 0;
+    if year >= 1970 {
+        for y in 1970..year {
+            days += if is_leap(y) { 366 } else { 365 };
+        }
+    } else {
+        for y in year..1970 {
+            days -= if is_leap(y) { 366 } else { 365 };
+        }
+    }
+    let month_lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    for m in 1..month {
+        let length = if m == 2 && is_leap(year) {
+            29
+        } else {
+            month_lengths[(m as usize - 1).min(11)]
+        };
+        days += i64::from(length);
+    }
+    days + i64::from(day) - 1
 }
 
 /// Capitalizes the first Unicode scalar value of `text`.
@@ -381,6 +439,55 @@ mod tests {
         assert_eq!(effective_locale(LanguageChoice::En, Some("fr-CA")), "en");
         assert_eq!(effective_locale(LanguageChoice::Fr, Some("en-US")), "fr");
         assert_eq!(effective_locale(LanguageChoice::Es, None), "es");
+    }
+
+    #[test]
+    fn relative_dates_within_a_week_and_beyond() {
+        // 2026-12-28 is a Monday.
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 28, 2026, 12, 28),
+            "Today"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 27, 2026, 12, 28),
+            "Yesterday"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 29, 2026, 12, 28),
+            "Tomorrow"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 24, 2026, 12, 28),
+            "@last Thursday"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 21, 2026, 12, 28),
+            "@last Monday"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 12, 31, 2026, 12, 28),
+            "@next Thursday"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2027, 1, 4, 2026, 12, 28),
+            "@next Monday"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2027, 1, 5, 2026, 12, 28),
+            "@January 5, 2027"
+        );
+        assert_eq!(
+            Lang::En.relative_date_label(2026, 10, 14, 2026, 12, 28),
+            "@October 14, 2026"
+        );
+        assert_eq!(
+            Lang::Fr.relative_date_label(2026, 12, 24, 2026, 12, 28),
+            "@Jeudi de la semaine dernière"
+        );
+        assert_eq!(
+            Lang::Es.relative_date_label(2026, 12, 31, 2026, 12, 28),
+            "@Jueves de la semana próxima"
+        );
     }
 
     #[test]

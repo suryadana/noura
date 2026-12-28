@@ -573,15 +573,17 @@ pub(crate) fn format_date_label_in(
     let local = modified.to_zoned(zone.clone());
     let date = local.date();
     let today = now.to_zoned(zone.clone()).date();
-    let days_ago = today
-        .since(date)
-        .map(|span| i64::from(span.get_days()))
-        .unwrap_or(0);
-    match days_ago {
-        0 => crate::i18n::time_in(tag, local.hour(), local.minute()),
-        1 => lang.pick("Yesterday", "Hier", "Ayer").to_owned(),
-        _ if date.year() == today.year() => lang.format_short_date(date.month(), date.day()),
-        _ => lang.format_short_date_year(date.year(), date.month(), date.day()),
+    if date == today {
+        crate::i18n::time_in(tag, local.hour(), local.minute())
+    } else {
+        lang.relative_date_label(
+            date.year(),
+            date.month(),
+            date.day(),
+            today.year(),
+            today.month(),
+            today.day(),
+        )
     }
 }
 

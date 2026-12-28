@@ -223,19 +223,14 @@ pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
 pub fn day_label_in(at: Timestamp, now: Timestamp, zone: &TimeZone, lang: Lang) -> String {
     let date = at.to_zoned(zone.clone()).date();
     let today = now.to_zoned(zone.clone()).date();
-    let days = date
-        .since(today)
-        .map(|span| i64::from(span.get_days()))
-        .unwrap_or(i64::MAX);
-    match days {
-        0 => lang.pick("Today", "Aujourd'hui", "Hoy").to_owned(),
-        1 => lang.pick("Tomorrow", "Demain", "Mañana").to_owned(),
-        2..=6 => {
-            let index = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or(0);
-            crate::i18n::capitalize(lang.weekday_name(index))
-        }
-        _ => day(at, now, zone, lang),
-    }
+    lang.relative_date_label(
+        date.year(),
+        date.month(),
+        date.day(),
+        today.year(),
+        today.month(),
+        today.day(),
+    )
 }
 
 /// A folder or an object a capability names, as a line names it: its
