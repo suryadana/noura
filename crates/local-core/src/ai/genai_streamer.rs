@@ -169,9 +169,16 @@ fn provider_client(
         let endpoint = endpoint
             .as_ref()
             .map_or(target.endpoint, |value| Endpoint::from_owned(value.clone()));
+        // genai's OpenAI adapter calls `get_api_key` and rejects
+        // `AuthData::None` with `ResolverAuthDataNotSingleValue`, before any
+        // HTTP request. A credential-less local endpoint (Magnitude) needs
+        // an empty key instead, so the request goes out and the server
+        // decides. `needs_key` already allows credential-less endpoints.
         let auth = credential
             .as_ref()
-            .map_or(AuthData::None, |value| AuthData::from_single(value.clone()));
+            .map_or(AuthData::from_single(String::new()), |value| {
+                AuthData::from_single(value.clone())
+            });
         Ok(ServiceTarget {
             endpoint,
             auth,
@@ -528,7 +535,15 @@ pub(super) fn object_arguments(arguments: serde_json::Value) -> serde_json::Valu
 }
 
 fn tool_from_definition(tool: AiToolDefinition) -> Tool {
-    let mut defined = Tool::new(sent_name(tool.name)).with_schema(tool.input_schema);
+    // Magnitude (and other OpenAI-compatible servers) reject a boolean
+    // schema as `parameters` ("tool function parameters must be a JSON
+    // Schema object"). Convert a boolean schema to an empty object schema.
+    let schema = if tool.input_schema.is_boolean() {
+        serde_json::json!({})
+    } else {
+        tool.input_schema
+    };
+    let mut defined = Tool::new(sent_name(tool.name)).with_schema(schema);
     defined.description = tool.description;
     defined
 }

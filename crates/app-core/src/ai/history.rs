@@ -433,7 +433,7 @@ pub(super) fn tools(tools: &[AiToolDefinition]) -> Vec<local_core::AiToolDefinit
             name: tool.name.clone(),
             description: Some(tool.description.clone()).filter(|text| !text.trim().is_empty()),
             input_schema: serde_json::from_str(&tool.input_schema)
-                .unwrap_or(serde_json::Value::Bool(true)),
+                .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
         })
         .collect()
 }

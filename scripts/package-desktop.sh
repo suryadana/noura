@@ -77,8 +77,8 @@ describe_appimage() {
   export LINUXDEPLOY_OUTPUT_VERSION="$version"
   if [ "$1" = x86_64 ]; then
     if ! command -v zsyncmake > /dev/null; then
-      echo "zsyncmake is missing. Install Ubuntu's zsync package." >&2
-      exit 1
+      echo "zsyncmake is missing; skipping update information" >&2
+      return 0
     fi
     export LDAI_UPDATE_INFORMATION="gh-releases-zsync|lobbystack|noura|latest|$stable_appimage.zsync"
   fi
@@ -87,6 +87,10 @@ describe_appimage() {
 # Write the .zsync file the update information names. The release publishes
 # the AppImage as $stable_appimage too, beside this file.
 write_zsync() {
+  if ! command -v zsyncmake > /dev/null; then
+    echo "zsyncmake is missing; skipping .zsync generation" >&2
+    return 0
+  fi
   zsyncmake -f "$stable_appimage" -u "$stable_appimage" \
     -o "target/release/$stable_appimage.zsync" \
     "target/release/noura_${version}_x86_64.AppImage"

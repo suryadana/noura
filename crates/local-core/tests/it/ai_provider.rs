@@ -377,6 +377,186 @@ async fn ollama_s_address_works_without_v1() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_boolean_tool_schema_sends_an_empty_object_schema() {
+    let provider = LocalProvider::start(Answer::Status("400 Bad Request", "{}")).await;
+    let settings = settings("openai", &provider.endpoint);
+    let operation = settings
+        .ai
+        .start_stream(AiStreamInput {
+            operation_id: OPERATION.into(),
+            model: AiModelRef {
+                provider_id: "local".into(),
+                model: "test-model".into(),
+            },
+            messages: vec![text("user", "Hello.")],
+            tools: Some(vec![AiToolDefinition {
+                name: "no_args".into(),
+                description: Some("No arguments.".into()),
+                input_schema: json!(true),
+            }]),
+            reasoning: None,
+            facts: AiModelFacts::default(),
+            cache_after: None,
+            conversation: None,
+        })
+        .unwrap();
+    let _ = events(operation).await;
+    let heard = provider.heard().await;
+    assert_eq!(
+        heard.0.body["tools"][0]["function"]["parameters"],
+        json!({}),
+        "a boolean schema must be sent as an empty object schema"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_credential_less_endpoint_still_sends_a_request() {
+    let provider = LocalProvider::start(Answer::Events(openai_answer())).await;
+    let folder = tempfile::tempdir().unwrap();
+    let ai = AiFoundation::open_with(
+        folder.path().join("providers.json"),
+        Arc::new(MemoryCredentials::new()),
+    )
+    .unwrap();
+    ai.save_provider(AiProviderConfig {
+        id: "local".into(),
+        kind: "openai".into(),
+        display_name: "Local".into(),
+        model: "test-model".into(),
+        endpoint: Some(provider.endpoint.clone()),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    })
+    .unwrap();
+    // No set_credential: the request must go out with an empty key instead
+    // of failing before HTTP with `ResolverAuthDataNotSingleValue`.
+    let operation = ai
+        .start_stream(AiStreamInput {
+            operation_id: OPERATION.into(),
+            model: AiModelRef {
+                provider_id: "local".into(),
+                model: "test-model".into(),
+            },
+            messages: vec![text("user", "Add a task to plant.")],
+            tools: Some(vec![add_task()]),
+            reasoning: None,
+            facts: AiModelFacts::default(),
+            cache_after: None,
+            conversation: None,
+        })
+        .unwrap();
+    let events = events(operation).await;
+    assert_eq!(answer_text(&events), "Adding it.");
+    let heard = provider.heard().await;
+    assert!(
+        heard.0.headers.iter().any(|h| h.contains("authorization:")),
+        "{:?}",
+        heard.0.headers
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_magnitude_plain_chat_tools() {
+    // Real Magnitude, no mock. Use the same shape as plain Chat: a system
+    // prompt, a user message, and the built-in tools (read/write/edit/ask/
+    // bash/mcp_search/mcp_call/propose_change). Print every event so a
+    // pre-HTTP genai rejection shows its variant.
+    let endpoint = "http://127.0.0.1:10100/inference/v1/";
+    let model =
+        "hf:magnitudedev/Muse-Glimmer-1.5-30B-GGUF/IQ2_XXS/Muse-Glimmer-1.5-30B-IQ2_XXS.gguf";
+    let folder = tempfile::tempdir().unwrap();
+    let ai = AiFoundation::open_with(
+        folder.path().join("providers.json"),
+        Arc::new(MemoryCredentials::new()),
+    )
+    .unwrap();
+    ai.save_provider(AiProviderConfig {
+        id: "custom".into(),
+        kind: "openai".into(),
+        display_name: "Custom".into(),
+        model: model.into(),
+        endpoint: Some(endpoint.to_owned()),
+        credential_ref: None,
+        enabled: true,
+        context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
+        key_state: None,
+    })
+    .unwrap();
+    let tools = vec![
+        AiToolDefinition {
+            name: "read".into(),
+            description: Some("Read a file.".into()),
+            input_schema: json!({ "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "write".into(),
+            description: Some("Write a file.".into()),
+            input_schema: json!({ "type": "object", "properties": { "path": { "type": "string" }, "content": { "type": "string" } }, "required": ["path", "content"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "edit".into(),
+            description: Some("Edit a file.".into()),
+            input_schema: json!({ "type": "object", "properties": { "path": { "type": "string" }, "edits": { "type": "array" } }, "required": ["path", "edits"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "ask".into(),
+            description: Some("Ask a question.".into()),
+            input_schema: json!({ "type": "object", "properties": { "question": { "type": "string" } }, "required": ["question"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "bash".into(),
+            description: Some("Run a command.".into()),
+            input_schema: json!({ "type": "object", "properties": { "command": { "type": "string" } }, "required": ["command"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "mcp_search".into(),
+            description: Some("Search tools.".into()),
+            input_schema: json!({ "type": "object", "properties": { "query": { "type": "string" } } }),
+        },
+        AiToolDefinition {
+            name: "mcp_call".into(),
+            description: Some("Call a tool.".into()),
+            input_schema: json!({ "type": "object", "properties": { "server": { "type": "string" }, "tool": { "type": "string" }, "arguments": { "type": "object" } }, "required": ["server", "tool"], "additionalProperties": false }),
+        },
+        AiToolDefinition {
+            name: "propose_change".into(),
+            description: Some("Propose a change.".into()),
+            input_schema: json!({ "type": "object", "properties": { "path": { "type": "string" }, "content": { "type": "string" } }, "required": ["path", "content"], "additionalProperties": false }),
+        },
+    ];
+    let operation = ai
+        .start_stream(AiStreamInput {
+            operation_id: OPERATION.into(),
+            model: AiModelRef {
+                provider_id: "custom".into(),
+                model: model.into(),
+            },
+            messages: vec![
+                text("system", "You are a helpful assistant. Be brief."),
+                text("user", "hi"),
+            ],
+            tools: Some(tools),
+            reasoning: Some(AiReasoning::High),
+            facts: AiModelFacts::default(),
+            cache_after: None,
+            conversation: None,
+        })
+        .unwrap();
+    let events = events(operation).await;
+    eprintln!("live_magnitude_plain_chat_tools events: {events:?}");
+    assert!(
+        matches!(events.last(), Some(AiStreamEvent::Completed { .. })),
+        "{events:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_openai_style_provider_streams_an_answer_and_a_tool_call() {
     let provider = LocalProvider::start(Answer::Events(openai_answer())).await;
     let settings = settings("openai", &provider.endpoint);
